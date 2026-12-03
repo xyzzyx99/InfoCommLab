@@ -1,0 +1,29 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2,6 +2,10 @@
+ project(InfoCommLab LANGUAGES CXX)
+ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
++# Treat UTF-8 source files consistently on Windows, including non-ASCII locales.
++if(MSVC)
++  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
++endif()
+ option(ENABLE_OPENMP "OpenMP" ON)
+ option(ENABLE_MPI "MPI executable" OFF)
+ option(ENABLE_CUDA "CUDA executable" OFF)
+--- a/core/core.cpp
++++ b/core/core.cpp
+@@ -51,7 +51,13 @@
+ static S sourcejson(const Source&s){std::vector<S> rows,merges;for(size_t i=0;i<s.p.size();i++)rows.push_back(obj({{"symbol",q(S(1,char(s.symbols[i])))},{"count",std::to_string(s.count[i])},{"p",num(s.p[i])},{"code",q(s.codes[i])},{"length",std::to_string(s.codes[i].size())},{"contribution",num(-s.p[i]*std::log2(s.p[i]))}}));for(auto&t:s.merges)merges.push_back(q(t));bool valid;S decoded=decodeSource(s,s.encoded,valid);return obj({{"entropy",num(s.h)},{"averageLength",num(s.l)},{"kraft",s.arithmetic?"null":num(s.kraft)},{"efficiency",num(s.h/s.l)},{"encoded",q(s.encoded)},{"decoded",q(decoded)},{"prefixFree",s.arithmetic?"null":"true"},{"arithmetic",s.arithmetic?"true":"false"},{"trace",arr(s.trace)},{"rows",arr(rows)},{"merges",arr(merges)}});}
+ Counts simulate(uint64_t begin,uint64_t n,uint64_t seed,int code,bool bec,double p,int threads){unsigned long long err=0,bit=0,erase=0;
+ #ifdef _OPENMP
++// omp_get_thread_limit was introduced in OpenMP 3.0.
++#if _OPENMP >= 200805
+ threads=std::max(1,std::min(threads,omp_get_thread_limit()));
++#else
++// Legacy OpenMP (including MSVC /openmp): cap at available processors.
++threads=std::max(1,std::min(threads,omp_get_num_procs()));
++#endif
+ #pragma omp parallel for num_threads(threads) reduction(+:err,bit,erase) schedule(static)
+ #endif
+ for(long long j=0;j<static_cast<long long>(n);j++){auto c=trial(begin+j,seed,code,bec,p);err+=c.errors;bit+=c.biterrors;erase+=c.erased;}return {n,err,bit,erase};}
